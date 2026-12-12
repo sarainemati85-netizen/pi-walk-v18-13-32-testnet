@@ -7,7 +7,7 @@
 <meta charset="utf-8"/>
 <meta content="width=device-width,initial-scale=1,viewport-fit=cover" name="viewport"/>
 <meta content="#210842" name="theme-color"/>
-<title>Pi Walk Beta v18.13.31</title>
+<title>Pi Walk Beta v18-13-32</title>
 <style>
 :root{--bg:#10051f;--panel:#25103e;--panel2:#32134e;--purple:#a34cff;--gold:#edc45b;--white:#fff;--muted:#cbbbdc;--green:#62d58c;--blue:#62c9f4;--red:#f06c78}
 *{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 50% 0,#44206b 0,#160824 42%,#0d0418 100%);color:var(--white);font-family:Tahoma,Arial,sans-serif;min-height:100vh}
@@ -2305,7 +2305,7 @@ function pwCopyWhatsAppUsername(){
   }
   function initPiSdk() {
     if (!window.Pi || typeof window.Pi.init !== 'function') throw new Error('Pi Sign-In SDK is not available. Open Pi Walk in Pi Browser and try again.');
-    if (!piSdkInitialized) { window.Pi.init({ version: '2.0' }); piSdkInitialized = true; }
+    if (!piSdkInitialized) { window.Pi.init({ version: '2.0', sandbox: true }); piSdkInitialized = true; }
   }
   function onIncompletePaymentFound(payment) {
     // Sign-in requests username only; this callback is retained for SDK compatibility and never processes payments.
