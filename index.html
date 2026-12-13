@@ -2292,10 +2292,20 @@ function pwCopyWhatsAppUsername(){
     try {
       if (showStatus) setStatus('Checking your secure Pi Walk session…', 'info');
       const result = await postAuth({ action: 'verify-session', sessionToken: token });
-      const p = result.pioneer;
-      if (result.authenticated !== true || !p || typeof p.piUid !== 'string' || typeof p.piUsername !== 'string' || !p.piUsername.trim()) throw new Error('The saved session is invalid.');
-      if (typeof result.expiresAt === 'string') sessionStorage.setItem(SESSION_EXPIRY_KEY, result.expiresAt);
-      setIdentity(p.piUsername.trim(), p.piUid, p.pwcWalletId);
+      const user = result.user;
+      const profile = result.profile;
+      if (result.ok !== true || !user || !profile ||
+          typeof user.uid !== 'string' || !user.uid ||
+          typeof user.username !== 'string' || !user.username.trim() ||
+          typeof profile.piUid !== 'string' || profile.piUid !== user.uid ||
+          typeof profile.piUsername !== 'string' || profile.piUsername.trim() !== user.username.trim() ||
+          !(profile.pwcWalletId === null || typeof profile.pwcWalletId === 'string') ||
+          typeof result.expiresAt !== 'number' || !Number.isFinite(result.expiresAt)) {
+        throw new Error('The saved session is invalid.');
+      }
+      const expiryIso = new Date(result.expiresAt * 1000).toISOString();
+      sessionStorage.setItem(SESSION_EXPIRY_KEY, expiryIso);
+      setIdentity(profile.piUsername.trim(), profile.piUid, profile.pwcWalletId);
       return true;
     } catch (_) {
       clearStoredSession();
@@ -2328,15 +2338,26 @@ function pwCopyWhatsAppUsername(){
       setStatus('Securely verifying your Pi identity with Pi Walk…', 'info');
       // The Pi access token is sent only to the backend and is never stored in browser storage.
       const result = await postAuth({ accessToken });
-      const p = result.pioneer;
-      if (!p || typeof p.piUid !== 'string' || typeof p.piUsername !== 'string' || !p.piUsername.trim() ||
-          p.piUid !== user.uid || p.piUsername.trim() !== user.username.trim() ||
-          !result.session || typeof result.session.token !== 'string' || !result.session.token || typeof result.session.expiresAt !== 'string') {
+      const serverUser = result.user;
+      const profile = result.profile;
+      if (result.ok !== true || !serverUser || !profile ||
+          typeof serverUser.uid !== 'string' || !serverUser.uid ||
+          typeof serverUser.username !== 'string' || !serverUser.username.trim() ||
+          typeof profile.piUid !== 'string' || profile.piUid !== serverUser.uid ||
+          typeof profile.piUsername !== 'string' || profile.piUsername.trim() !== serverUser.username.trim() ||
+          !(profile.pwcWalletId === null || typeof profile.pwcWalletId === 'string') ||
+          serverUser.uid !== user.uid ||
+          serverUser.username.trim() !== user.username.trim() ||
+          typeof result.sessionToken !== 'string' || !result.sessionToken ||
+          result.sessionToken.length > 4096 ||
+          typeof result.expiresAt !== 'number' || !Number.isFinite(result.expiresAt)) {
         throw new Error('The server identity did not match the Pi SDK identity. Sign-in was stopped.');
       }
-      sessionStorage.setItem(SESSION_TOKEN_KEY, result.session.token);
-      sessionStorage.setItem(SESSION_EXPIRY_KEY, result.session.expiresAt);
-      setIdentity(p.piUsername.trim(), p.piUid, p.pwcWalletId);
+      const expiryIso = new Date(result.expiresAt * 1000).toISOString();
+      if (!Number.isFinite(Date.parse(expiryIso))) throw new Error('The server returned an invalid session expiry.');
+      sessionStorage.setItem(SESSION_TOKEN_KEY, result.sessionToken);
+      sessionStorage.setItem(SESSION_EXPIRY_KEY, expiryIso);
+      setIdentity(profile.piUsername.trim(), profile.piUid, profile.pwcWalletId);
     } catch (err) {
       console.error('Pi Walk server sign-in error:', err);
       setButtonReady();
