@@ -2433,7 +2433,7 @@ function pwCopyWhatsAppUsername(){
       headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
       // Only the Pi accessToken is sent. Browser uid and username are ignored.
       body: JSON.stringify({ accessToken: accessToken })
-    }, 18000);
+    }, 35000); // Longer than the server-side upstream timeout; prevents premature browser abort.
     const response = outcome.response;
     const result = outcome.result;
     if (!response.ok || !result || result.success !== true) {
