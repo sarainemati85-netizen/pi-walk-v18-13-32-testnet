@@ -2281,7 +2281,7 @@ function pwCopyWhatsAppUsername(){
 <script id="pw-pi-signin-v18-13-32-auth-bridge">
 (function(){
   'use strict';
-  const AUTH_URL = 'https://dqzfeopcjmnjwuwmkfjf.supabase.co/functions/v1/pi-auth-test';
+  const AUTH_URL = 'https://dqzfeopcjmnjwuwmkfjf.supabase.co/functions/v1/pi-auth';
   const STATUS_ID = 'pwPiSignInStatus';
   const BUTTON_ID = 'pwContinueWithPi';
   const SESSION_TOKEN_KEY = 'piwalk_server_session_v1';
@@ -2405,11 +2405,20 @@ function pwCopyWhatsAppUsername(){
     const controller = new AbortController();
     const timer = window.setTimeout(function(){ controller.abort(); }, timeoutMs || 15000);
     try {
-      const response = await fetch(url, Object.assign({}, options, {
-        signal: controller.signal,
-        cache: 'no-store',
-        credentials: 'omit'
-      }));
+      let response;
+      try {
+        response = await fetch(url, Object.assign({}, options, {
+          signal: controller.signal,
+          cache: 'no-store',
+          credentials: 'omit'
+        }));
+      } catch (networkError) {
+        if (networkError && networkError.name === 'AbortError') throw networkError;
+        if (networkError instanceof TypeError) {
+          throw new Error('Cannot reach the Pi Walk authentication server (pi-auth). Confirm that the Supabase Edge Function pi-auth is deployed and that CORS allows https://sarainemati85-netizen.github.io.');
+        }
+        throw networkError;
+      }
       let result = null;
       try { result = await response.json(); } catch (_) {}
       return { response: response, result: result };
@@ -2482,15 +2491,18 @@ function pwCopyWhatsAppUsername(){
   async function startSignIn() {
     if (signInInProgress) return;
     const button = document.getElementById(BUTTON_ID);
+    let signInStage = 'Pi SDK initialization';
     signInInProgress = true;
     if (button) { button.disabled = true; button.textContent = 'Connecting to Pi Network…'; }
     setStatus('Connecting securely to Pi Network…', 'info');
     try {
       // Pi.init must resolve completely before Pi.authenticate is called.
+      signInStage = 'Pi SDK initialization';
       await initPiSdk();
       if (typeof window.Pi.authenticate !== 'function') {
         throw new Error('Pi authentication is not available in this Pi Browser session.');
       }
+      signInStage = 'Pi Network approval';
       const authResult = await window.Pi.authenticate(['username'], onIncompletePaymentFound);
       const accessToken = authResult && authResult.accessToken;
       // Never use authResult.user.uid or authResult.user.username as identity.
@@ -2498,6 +2510,7 @@ function pwCopyWhatsAppUsername(){
         throw new Error('Pi Network did not return an access token. Please try again.');
       }
       setStatus('Verifying your Pi account with Pi App Studio…', 'info');
+      signInStage = 'Pi Walk authentication server (Supabase pi-auth)';
       const result = await postLogin(accessToken);
       if (result.verifiedBy !== 'pi-app-studio' ||
           !result.user || typeof result.user.uid !== 'string' || !result.user.uid.trim() ||
@@ -2513,12 +2526,18 @@ function pwCopyWhatsAppUsername(){
       window.sessionStorage.setItem(SESSION_EXPIRY_KEY, String(expiry));
       setIdentity(result.profile.piUsername.trim(), result.user.uid, result.profile.pwcWalletId, expiry);
     } catch (err) {
-      console.error('Pi Walk sign-in failed:', err && err.name ? err.name : 'unknown error');
+      console.error('Pi Walk sign-in failed at stage:', signInStage, err);
       setButtonReady();
-      const message = err && err.name === 'AbortError'
+      let message = err && err.name === 'AbortError'
         ? 'The sign-in request timed out. Please try again.'
         : ((err && err.message) ? err.message : 'Could not complete secure Pi sign-in. Please try again.');
-      setStatus(message, 'error');
+      if (err && err.name === 'TypeError' && /failed to fetch|networkerror/i.test(message) &&
+          signInStage !== 'Pi Walk authentication server (Supabase pi-auth)') {
+        message = signInStage === 'Pi Network approval'
+          ? 'Pi Browser could not reach the Pi authentication service. Check the Pi SDK connection to https://socialchain.app, then try again.'
+          : 'Pi SDK could not initialize. Confirm the Pi SDK loaded and Pi Browser can reach https://sdk.minepi.com.';
+      }
+      setStatus(message + ' [Stage: ' + signInStage + ']', 'error');
     }
   }
 
