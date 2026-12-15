@@ -4,12 +4,13 @@
 <head>
 <meta content="v18-13-32" name="piwalk-build"/>
 <meta content="v18-13-31" name="piwalk-base-build"/>
-<!-- Pi Walk v18-13-32: Pi username registration and verified account display added; Pi wallet authorization remains a separate user-approved flow. -->
+<!-- Pi Walk v18-13-32: Pi SDK sign-in; App Studio server-side token exchange; wallet authorization remains a separate user-approved flow. -->
 <meta charset="utf-8"/>
 <meta content="width=device-width,initial-scale=1,viewport-fit=cover" name="viewport"/>
 <meta content="connect-src 'self' https://socialchain.app https://dqzfeopcjmnjwuwmkfjf.supabase.co;" http-equiv="Content-Security-Policy"/>
 <meta content="#210842" name="theme-color"/>
 <title>Pi Walk Beta v18.13.32</title>
+<script src="https://sdk.minepi.com/pi-sdk.js"></script>
 <style>
 :root{--bg:#10051f;--panel:#25103e;--panel2:#32134e;--purple:#a34cff;--gold:#edc45b;--white:#fff;--muted:#cbbbdc;--green:#62d58c;--blue:#62c9f4;--red:#f06c78}
 *{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 50% 0,#44206b 0,#160824 42%,#0d0418 100%);color:var(--white);font-family:Tahoma,Arial,sans-serif;min-height:100vh}
@@ -1016,7 +1017,6 @@ body:not([data-current-page="wallet"]) #nav-wallet span{visibility:hidden}
 .page-accordion-trigger .pa-label>span:last-child{line-height:1.5}
 @media(max-width:380px){.page-accordion-trigger .pa-icon{width:42px;height:42px;flex-basis:42px}}
 </style><!-- Pi Walk v18-13-11: approved 36-icon glass treatment; no Home version-history display. -->
-<script src="https://sdk.minepi.com/pi-sdk.js"></script>
 <style id="pw-pi-signin-v18-13-15-style">
 .pw-pi-signin-card{margin-top:10px;border:1px solid rgba(237,196,91,.42);background:linear-gradient(145deg,rgba(63,34,91,.96),rgba(28,15,45,.98));}
 .pw-pi-signin-heading{display:flex;align-items:center;gap:12px;margin-bottom:16px}
@@ -1468,7 +1468,7 @@ body.light>nav[aria-label="منوی اصلی"] button.active{
 <div class="panel pw-pi-signin-card" id="pwPiSignInCard">
 <div class="pw-pi-signin-heading">
 <span aria-hidden="true" class="pw-pi-signin-mark">π</span>
-<div><h2>Pi Network Account</h2><p class="muted">Continue with Pi Network to register your verified Pi username to your Pi Walk profile. Your username is checked by Pi and saved securely to your profile.</p></div>
+<div><h2>Pi Network Account</h2><p class="muted">Continue with Pi Network to register your verified Pi username to your Pi Walk profile. Your Pi access token is verified by Pi App Studio and the trusted username is saved securely to your profile.</p></div>
 </div>
 <div aria-live="polite" class="pw-account-details" id="pwPiAccountDetails">
 <div class="pw-account-detail"><span>Pi username</span><b dir="ltr" id="pwPiAccountUsername">Not registered</b></div>
@@ -2281,7 +2281,7 @@ function pwCopyWhatsAppUsername(){
 <script id="pw-pi-signin-v18-13-32-auth-bridge">
 (function(){
   'use strict';
-  const AUTH_URL = 'https://dqzfeopcjmnjwuwmkfjf.supabase.co/functions/v1/pi-auth';
+  const AUTH_URL = 'https://dqzfeopcjmnjwuwmkfjf.supabase.co/functions/v1/pi-auth-test';
   const STATUS_ID = 'pwPiSignInStatus';
   const BUTTON_ID = 'pwContinueWithPi';
   const SESSION_TOKEN_KEY = 'piwalk_server_session_v1';
@@ -2331,20 +2331,24 @@ function pwCopyWhatsAppUsername(){
     if (connected) connected.hidden = false;
     setAccountValue('pwPiAccountUsername', '@' + cleanUsername, 'success');
     setAccountValue('pwPiRegistrationStatus', 'Registered to Pi Walk', 'success');
-    setAccountValue('pwPiIdentityStatus', 'Verified by Pi Network', 'success');
+    setAccountValue('pwPiIdentityStatus', 'Verified by Pi App Studio', 'success');
     setAccountValue('pwPiSessionStatus', 'Active · secure server session', 'success');
     const expiryNumber = Number(expiresAt) || Number(window.sessionStorage.getItem(SESSION_EXPIRY_KEY) || 0);
     const expiryText = expiryNumber > Date.now() ? new Date(expiryNumber).toLocaleString() : 'Active · expiry not supplied';
     setAccountValue('pwPiSessionExpiry', expiryText, expiryNumber > Date.now() ? 'success' : 'pending');
-    setStatus('Your Pi username is registered and verified. Your secure Pi Walk session is active.', 'success');
+    setStatus('Pi App Studio verified your identity. Your Pi Walk session is active.', 'success');
     window.piWalkPiIdentity = Object.freeze({
       username: cleanUsername,
       piUid: piUid,
       pwcWalletId: pwcWalletId || null,
       registered: true,
       verified: true,
+      verifiedBy: 'pi-app-studio',
       sessionExpiresAt: expiryNumber || null
     });
+    window.dispatchEvent(new CustomEvent('piwalk:appstudio-verified', {
+      detail: { uid: piUid, username: cleanUsername }
+    }));
   }
 
   function clearStoredSession() {
@@ -2390,23 +2394,39 @@ function pwCopyWhatsAppUsername(){
   }
 
   function onIncompletePaymentFound(payment) {
-    // Do not request wallet access or alter payments during sign-in.
+    // Sign-in never requests wallet_address or changes an interrupted payment.
     console.info('Pi reported an incomplete payment for later handling.');
     window.dispatchEvent(new CustomEvent('piwalk:incomplete-payment-found', {
       detail: { payment: payment || null }
     }));
   }
 
+  async function fetchJson(url, options, timeoutMs) {
+    const controller = new AbortController();
+    const timer = window.setTimeout(function(){ controller.abort(); }, timeoutMs || 15000);
+    try {
+      const response = await fetch(url, Object.assign({}, options, {
+        signal: controller.signal,
+        cache: 'no-store',
+        credentials: 'omit'
+      }));
+      let result = null;
+      try { result = await response.json(); } catch (_) {}
+      return { response: response, result: result };
+    } finally {
+      window.clearTimeout(timer);
+    }
+  }
+
   async function postLogin(accessToken) {
-    const response = await fetch(AUTH_URL, {
+    const outcome = await fetchJson(AUTH_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-      body: JSON.stringify({ accessToken: accessToken }),
-      cache: 'no-store',
-      credentials: 'omit'
-    });
-    let result = null;
-    try { result = await response.json(); } catch (_) {}
+      // Only the Pi accessToken is sent. Browser uid and username are ignored.
+      body: JSON.stringify({ accessToken: accessToken })
+    }, 18000);
+    const response = outcome.response;
+    const result = outcome.result;
     if (!response.ok || !result || result.success !== true) {
       const detail = result && typeof result.error === 'string'
         ? result.error
@@ -2423,19 +2443,19 @@ function pwCopyWhatsAppUsername(){
     verificationInProgress = true;
     try {
       if (showStatus) setStatus('Checking your secure Pi Walk session…', 'info');
-      const response = await fetch(AUTH_URL + '?action=verify', {
+      const outcome = await fetchJson(AUTH_URL + '?action=verify', {
         method: 'POST',
         headers: {
           'Accept': 'application/json',
           'Authorization': 'Bearer ' + token
-        },
-        cache: 'no-store',
-        credentials: 'omit'
-      });
-      let result = null;
-      try { result = await response.json(); } catch (_) {}
+        }
+      }, 12000);
+      const response = outcome.response;
+      const result = outcome.result;
       if (!response.ok || !result || result.success !== true ||
+          result.verifiedBy !== 'pi-app-studio' ||
           !result.user || typeof result.user.uid !== 'string' ||
+          typeof result.user.username !== 'string' ||
           !result.profile || typeof result.profile.piUid !== 'string' ||
           result.profile.piUid !== result.user.uid ||
           typeof result.profile.piUsername !== 'string' ||
@@ -2466,35 +2486,39 @@ function pwCopyWhatsAppUsername(){
     if (button) { button.disabled = true; button.textContent = 'Connecting to Pi Network…'; }
     setStatus('Connecting securely to Pi Network…', 'info');
     try {
+      // Pi.init must resolve completely before Pi.authenticate is called.
       await initPiSdk();
       if (typeof window.Pi.authenticate !== 'function') {
         throw new Error('Pi authentication is not available in this Pi Browser session.');
       }
       const authResult = await window.Pi.authenticate(['username'], onIncompletePaymentFound);
       const accessToken = authResult && authResult.accessToken;
+      // Never use authResult.user.uid or authResult.user.username as identity.
       if (typeof accessToken !== 'string' || !accessToken.trim()) {
         throw new Error('Pi Network did not return an access token. Please try again.');
       }
-      // Deliberately ignore browser-supplied identity fields. The server obtains
-      // the trusted Pioneer identity directly from the official Pi Platform API.
-      setStatus('Securely verifying your Pi identity…', 'info');
+      setStatus('Verifying your Pi account with Pi App Studio…', 'info');
       const result = await postLogin(accessToken);
-      if (!result.user || typeof result.user.uid !== 'string' ||
+      if (result.verifiedBy !== 'pi-app-studio' ||
+          !result.user || typeof result.user.uid !== 'string' || !result.user.uid.trim() ||
           typeof result.user.username !== 'string' || !result.user.username.trim() ||
           typeof result.sessionToken !== 'string' || !result.sessionToken ||
           !result.profile || typeof result.profile.piUid !== 'string' ||
           result.profile.piUid !== result.user.uid ||
           typeof result.profile.piUsername !== 'string' || !result.profile.piUsername.trim()) {
-        throw new Error('The server response did not contain a valid profile and secure session.');
+        throw new Error('Pi App Studio did not return a valid verified identity and Pi Walk session.');
       }
       const expiry = Number(result.expiresAt) || (Date.now() + SESSION_TTL_MS);
       window.sessionStorage.setItem(SESSION_TOKEN_KEY, result.sessionToken);
       window.sessionStorage.setItem(SESSION_EXPIRY_KEY, String(expiry));
       setIdentity(result.profile.piUsername.trim(), result.user.uid, result.profile.pwcWalletId, expiry);
     } catch (err) {
-      console.error('Pi Walk server sign-in error:', err);
+      console.error('Pi Walk sign-in failed:', err && err.name ? err.name : 'unknown error');
       setButtonReady();
-      setStatus((err && err.message) ? err.message : 'Could not complete secure Pi sign-in. Please try again.', 'error');
+      const message = err && err.name === 'AbortError'
+        ? 'The sign-in request timed out. Please try again.'
+        : ((err && err.message) ? err.message : 'Could not complete secure Pi sign-in. Please try again.');
+      setStatus(message, 'error');
     }
   }
 
@@ -2507,9 +2531,10 @@ function pwCopyWhatsAppUsername(){
       verifySession: function(){ return verifyStoredSession(true); },
       clearSession: clearStoredSession
     });
-    if (window.Pi && typeof window.Pi.init === 'function') {
-      initPiSdk().catch(function(error){ console.warn('Pi SDK initialization will retry on sign-in:', error); });
-    }
+    // Initialize once on startup; sign-in also awaits the same promise.
+    initPiSdk().catch(function(error){
+      console.warn('Pi SDK initialization deferred until sign-in:', error && error.message ? error.message : 'unavailable');
+    });
     verifyStoredSession(false);
   }
 
