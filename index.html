@@ -2,14 +2,14 @@
 
 <html dir="ltr" lang="en">
 <head>
-<meta content="v18-13-32" name="piwalk-build"/>
+<meta content="v18-13-33" name="piwalk-build"/>
 <meta content="v18-13-31" name="piwalk-base-build"/>
-<!-- Pi Walk v18-13-32: Pi SDK sign-in; App Studio server-side token exchange; wallet authorization remains a separate user-approved flow. -->
+<!-- Pi Walk v18-13-33: Testnet Pi SDK initialization aligned with the registered Development URL; server-side identity verification remains mandatory. -->
 <meta charset="utf-8"/>
 <meta content="width=device-width,initial-scale=1,viewport-fit=cover" name="viewport"/>
 <meta content="connect-src 'self' https://socialchain.app https://dqzfeopcjmnjwuwmkfjf.supabase.co;" http-equiv="Content-Security-Policy"/>
 <meta content="#210842" name="theme-color"/>
-<title>Pi Walk Beta v18.13.32</title>
+<title>Pi Walk Beta v18.13.33</title>
 <script src="https://sdk.minepi.com/pi-sdk.js"></script>
 <style>
 :root{--bg:#10051f;--panel:#25103e;--panel2:#32134e;--purple:#a34cff;--gold:#edc45b;--white:#fff;--muted:#cbbbdc;--green:#62d58c;--blue:#62c9f4;--red:#f06c78}
@@ -2278,7 +2278,7 @@ function pwCopyWhatsAppUsername(){
  else{prompt(en?'Copy WhatsApp username:':'کپی شناسه واتساپ:',username);window.location.href='whatsapp://';}
 }
 </script>
-<script id="pw-pi-signin-v18-13-32-auth-bridge">
+<script id="pw-pi-signin-v18-13-33-auth-bridge">
 (function(){
   'use strict';
   const AUTH_URL = 'https://dqzfeopcjmnjwuwmkfjf.supabase.co/functions/v1/pi-auth';
@@ -2387,7 +2387,7 @@ function pwCopyWhatsAppUsername(){
     }
     if (!piInitPromise) {
       piInitPromise = Promise.resolve()
-        .then(function(){ return window.Pi.init({ version: '2.0' }); })
+        .then(function(){ return window.Pi.init({ version: '2.0', sandbox: true }); })
         .catch(function(error){ piInitPromise = null; throw error; });
     }
     await piInitPromise;
